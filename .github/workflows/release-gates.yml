@@ -92,7 +92,7 @@ jobs:
   linux-x64:
     name: pinned linux x64 release
     needs: classify
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     services:
       postgres:
@@ -451,10 +451,8 @@ jobs:
           sha256sum "$runtime/source.bin" "$runtime/restored.bin"
           tinyproxy -d -c tools/fixtures/storage-proxy.conf >"$runtime/proxy.log" 2>&1 &
           proxy_pid=$!
-          for attempt in $(seq 1 10); do
-            if curl --fail --silent --noproxy '' --proxy http://127.0.0.1:19022 https://localhost:19020/; then break; fi
-            sleep 1
-          done
+          curl --fail --silent --show-error --retry 9 --retry-all-errors --retry-delay 1 --max-time 5 \
+            --noproxy '' --proxy http://127.0.0.1:19022 https://localhost:19020/ -o /dev/null
           printf '\nobject_storage_proxy_port=19022\n' >>"$runtime/config.ini"
           # Exercise the actual operational multipart path, above its 8 MiB cutoff.
           openssl rand -out "$runtime/multipart.dump" 25165841
