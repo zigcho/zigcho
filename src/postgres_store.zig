@@ -748,6 +748,9 @@ pub const Store = struct {
     pub fn serverCounts(self: *Store) !ServerCounts {
         return pg_score_stats.serverCounts(self);
     }
+    pub fn siteBeatmaps(self: *Store, allocator: std.mem.Allocator, needle: []const u8, mode: i8, status: u8, offset: u16, popular: bool) ![]u8 {
+        return @import("storage/beatmap_listing.zig").listPostgres(self, allocator, needle, mode, status, offset, popular);
+    }
     pub fn siteRankings(self: *Store, allocator: std.mem.Allocator, source: domain.SiteScoreSource, mode: u8, offset: u16) ![]u8 {
         return pg_score_stats.siteRankings(self, allocator, source, mode, offset);
     }

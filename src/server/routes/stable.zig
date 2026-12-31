@@ -543,7 +543,16 @@ fn dispatch(self: anytype, req: *std.http.Server.Request, ctx: *const Context) !
                 return respond(req, .ok, "text/plain", "error: no", &.{});
             },
         }
-        const map_file = (try self.store.beatmapFile(self.allocator, score.map_md5)) orelse return respond(req, .ok, "text/plain", "error: beatmap", &.{});
+        const map_file = (try self.store.beatmapFile(self.allocator, score.map_md5)) orelse missing: {
+            if (try self.store.beatmapForScore(score.map_md5)) |info| {
+                if (info.set_id > 0 and info.set_id < 100_000_000 and info.status >= 3) {
+                    if (self.map_sync.ensureFileByBeatmapId(&self.store, info.id, score.map_md5) catch false) {
+                        if (try self.store.beatmapFile(self.allocator, score.map_md5)) |bytes| break :missing bytes;
+                    }
+                }
+            }
+            return respond(req, .ok, "text/plain", "error: beatmap", &.{});
+        };
         defer self.allocator.free(map_file);
         const performance = pp_admin.calculate(self.allocator, map_file, .{
             .source = .stable,

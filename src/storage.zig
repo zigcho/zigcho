@@ -485,6 +485,7 @@ pub const Store = struct {
 
     pub const customAvatarUserIds = @import("storage/sqlite/accounts/rankings.zig").customAvatarUserIds;
 
+    pub const siteBeatmaps = @import("storage/beatmap_listing.zig").listSqlite;
     pub const siteRankings = @import("storage/sqlite/accounts/rankings.zig").siteRankings;
 
     pub const lazerRankingsJson = @import("storage/sqlite/accounts/rankings.zig").lazerRankingsJson;

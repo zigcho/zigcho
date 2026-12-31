@@ -411,6 +411,18 @@ pub const Sync = struct {
         _ = self.attempts.fetchAdd(1, .monotonic);
         const remote = self.fetchAndStoreMetadata(store, md5_owned, set_id) catch |err| {
             std.log.warn("metadata fetch failed for {s}: {t}", .{ md5_owned, err });
+            if (set_id < 100_000_000) {
+                if (store.beatmapForScore(md5_owned) catch null) |known| {
+                    if (known.set_id == set_id) {
+                        const thread = std.Thread.spawn(.{}, backgroundSingle, .{ self, store, md5_owned, known.id, set_id, known.status }) catch {
+                            self.removeFromProgress(md5_owned);
+                            return false;
+                        };
+                        thread.detach();
+                        return false;
+                    }
+                }
+            }
             self.recordFailure(store, md5_owned, set_id, err);
             self.removeFromProgress(md5_owned);
             return false;
@@ -979,10 +991,32 @@ pub const Sync = struct {
         self.allocator.free(md5);
     }
 
+    fn backgroundSingle(self: *Sync, store: *storage.Store, wanted: []const u8, map_id: i32, set_id: i32, status: i8) void {
+        defer self.removeFromProgress(wanted);
+        self.downloadSingleMap(store, map_id, set_id, wanted, status) catch |err| {
+            self.recordFailure(store, wanted, set_id, err);
+            return;
+        };
+        store.clearHydrationFailure(wanted) catch {};
+        _ = self.successes.fetchAdd(1, .monotonic);
+    }
+
+    fn downloadForPlay(self: *Sync, store: *storage.Store, wanted: []const u8, set_id: i32, remote: RemoteSet) !void {
+        self.downloadArchive(store, wanted, set_id, remote) catch |err| {
+            if (try store.beatmapHasFile(wanted)) return;
+            if (set_id >= 100_000_000) return err;
+            for (remote.maps) |item| {
+                if (std.ascii.eqlIgnoreCase(&item.md5, wanted))
+                    return self.downloadSingleMap(store, item.beatmap_id, set_id, wanted, localStatus(remote.approved));
+            }
+            return err;
+        };
+    }
+
     fn backgroundDownload(self: *Sync, store: *storage.Store, md5_owned: []const u8, set_id: i32, remote: RemoteSet) void {
         defer self.removeFromProgress(md5_owned);
         defer remote.deinit();
-        self.downloadArchive(store, md5_owned, set_id, remote) catch |err| {
+        self.downloadForPlay(store, md5_owned, set_id, remote) catch |err| {
             std.log.warn("[hydrate] download failed md5={s}: {t}", .{ md5_owned, err });
             self.recordFailure(store, md5_owned, set_id, err);
             return;
@@ -995,7 +1029,7 @@ pub const Sync = struct {
         defer self.removeFromProgress(claim_owned);
         defer self.allocator.free(md5_owned);
         defer remote.deinit();
-        self.downloadArchive(store, md5_owned, set_id, remote) catch |err| {
+        self.downloadForPlay(store, md5_owned, set_id, remote) catch |err| {
             std.log.warn("[hydrate] download failed md5={s}: {t}", .{ md5_owned, err });
             self.recordFailure(store, md5_owned, set_id, err);
             return;

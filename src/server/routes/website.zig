@@ -120,6 +120,8 @@ fn dispatch(self: anytype, req: *std.http.Server.Request, ctx: *const Context) !
     const origin_owned = ctx.origin_owned;
     const body = ctx.body;
     if (try @import("profile.zig").handle(self, req, ctx)) return;
+    if (req.head.method == .GET and std.mem.eql(u8, path, "/assets/maps.js")) return respond(req, .ok, "text/javascript; charset=utf-8", @embedFile("../../web/maps.js"), &.{.{ .name = "cache-control", .value = "no-cache" }});
+    if (req.head.method == .GET and std.mem.eql(u8, path, "/assets/maps.css")) return respond(req, .ok, "text/css; charset=utf-8", @embedFile("../../web/maps.css"), &.{.{ .name = "cache-control", .value = "no-cache" }});
     if (req.head.method == .GET and std.mem.eql(u8, path, "/assets/design.js")) return respond(req, .ok, "text/javascript; charset=utf-8", @embedFile("../../web/design.js"), &.{.{ .name = "cache-control", .value = "no-cache" }});
     if (req.head.method == .GET and std.mem.eql(u8, path, "/assets/design.css")) return respond(req, .ok, "text/css; charset=utf-8", @embedFile("../../web/design.css"), &.{.{ .name = "cache-control", .value = "no-cache" }});
     if (req.head.method == .GET and std.mem.eql(u8, path, "/assets/profile.js")) return respond(req, .ok, "text/javascript; charset=utf-8", @embedFile("../../web/profile.js"), &.{.{ .name = "cache-control", .value = "no-cache" }});
@@ -1362,6 +1364,24 @@ fn dispatch(self: anytype, req: *std.http.Server.Request, ctx: *const Context) !
             std.mem.eql(u8, path, "/api/v1/staff/audit") or
             std.mem.eql(u8, path, "/api/v1/staff/channels");
         return respond(req, if (known_staff_path) .method_not_allowed else .not_found, "application/json", if (known_staff_path) "{\"error\":\"method not allowed\"}" else "{\"error\":\"not found\"}", &no_store);
+    }
+    if (req.head.method == .GET and std.mem.eql(u8, path, "/api/v1/beatmapsets")) {
+        const invalid = "{\"error\":\"invalid beatmap search\"}";
+        const mode = std.fmt.parseInt(i8, queryField(target, "mode") orelse "-1", 10) catch return respond(req, .bad_request, "application/json", invalid, &.{});
+        const status = std.fmt.parseInt(u8, queryField(target, "status") orelse "0", 10) catch return respond(req, .bad_request, "application/json", invalid, &.{});
+        const offset = beatmapSearchOffset(target) catch return respond(req, .bad_request, "application/json", invalid, &.{});
+        const encoded = queryField(target, "q") orelse "";
+        if (mode < -1 or mode > 3 or status > 7 or status == 1 or encoded.len > 480) return respond(req, .bad_request, "application/json", invalid, &.{});
+        var buf: [480]u8 = undefined;
+        @memcpy(buf[0..encoded.len], encoded);
+        for (buf[0..encoded.len]) |*ch| {
+            if (ch.* == '+') ch.* = ' ';
+        }
+        const query = std.mem.trim(u8, std.Uri.percentDecodeInPlace(buf[0..encoded.len]), " \t\r\n");
+        if (query.len > 160 or !std.unicode.utf8ValidateSlice(query) or std.mem.indexOfScalar(u8, query, 0) != null) return respond(req, .bad_request, "application/json", invalid, &.{});
+        const listing = try self.store.siteBeatmaps(self.allocator, query, mode, status, offset, std.mem.eql(u8, queryField(target, "sort") orelse "", "plays"));
+        defer self.allocator.free(listing);
+        return respond(req, .ok, "application/json", listing, &.{});
     }
     if (req.head.method == .GET and std.mem.eql(u8, path, "/api/v1/rankings")) {
         const source = domain.parseSiteScoreSource(queryField(target, "source") orelse "all") orelse return respond(req, .bad_request, "application/json", "{\"error\":\"invalid source\"}", &.{});

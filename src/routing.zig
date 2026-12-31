@@ -17,6 +17,7 @@ pub fn lazerBeatmapMetadata(path: []const u8) bool {
 pub fn websitePage(path: []const u8) bool {
     if (std.mem.eql(u8, path, "/") or
         std.mem.eql(u8, path, "/rankings") or
+        std.mem.eql(u8, path, "/beatmapsets") or std.mem.eql(u8, path, "/beatmapsets/") or
         std.mem.eql(u8, path, "/multiplayer") or
         std.mem.eql(u8, path, "/teams") or
         std.mem.eql(u8, path, "/chat") or
